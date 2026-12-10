@@ -1,5 +1,15 @@
 <?php
 
+/**
+ * This file is part of the Milpa framework.
+ *
+ * (c) Rodrigo Vicente - TeamX Agency — https://teamx.agency <hola@teamx.agency>
+ *
+ * @license Apache-2.0
+ *
+ * @link    https://github.com/getmilpa/tool-runtime
+ */
+
 /*
  * This file is part of milpa/tool-runtime.
  *
