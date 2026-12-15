@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.2](https://github.com/getmilpa/tool-runtime/compare/v0.19.1...v0.19.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **schema:** honor nullable, union types, nested object properties, and Param clamps ([#63](https://github.com/getmilpa/tool-runtime/issues/63)) ([aa50be5](https://github.com/getmilpa/tool-runtime/commit/aa50be5c226d6222ff22980ea125ba4ee3942570))
+
 ## [0.19.1](https://github.com/getmilpa/tool-runtime/compare/v0.19.0...v0.19.1) (2026-10-08)
 
 
