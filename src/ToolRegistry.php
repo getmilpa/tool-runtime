@@ -369,7 +369,15 @@ class ToolRegistry implements ToolRegistryInterface
 
         $tool = $this->tools[$name];
 
-        // 2. Validate args
+        // 2. Apply declared clamps before schema range validation so #[Param(clamp: ...)] and
+        // #[Tool(clamps: ...)] clamp out-of-range numeric values instead of failing hard on
+        // minimum/maximum, while non-numeric inputs stay untouched and still fail type validation
+        // (greenhouse decisions/0650).
+        if (!empty($tool->clamps)) {
+            $args = $this->validator->applyClamps($args, $tool->clamps);
+        }
+
+        // Validate args
         if (!empty($tool->inputSchema)) {
             $validationResult = $this->validator->validate($args, $tool->inputSchema);
             if (!$validationResult->valid) {
@@ -380,11 +388,6 @@ class ToolRegistry implements ToolRegistryInterface
                     $this->buildMeta($name, $this->elapsed($startTime), $ctx) + ['code' => ToolResult::VALIDATION_ERROR]
                 );
             }
-        }
-
-        // Apply clamps
-        if (!empty($tool->clamps)) {
-            $args = $this->validator->applyClamps($args, $tool->clamps);
         }
 
         // 3. Authorize
