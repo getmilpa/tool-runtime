@@ -77,8 +77,8 @@ class SchemaValidator
     /**
      * Validate and apply clamps to arguments.
      *
-     * @param array<string, mixed>                $args   Arguments to clamp
-     * @param array<string, array<string, mixed>> $clamps Clamp definitions ['field' => ['min' => x, 'max' => y]]
+     * @param array<string, mixed>                    $args   Arguments to clamp
+     * @param array<string, array<int|string, mixed>> $clamps Clamp definitions ['field' => ['min' => x, 'max' => y] | [x, y]]
      *
      * @return array<string, mixed> Clamped arguments
      */
@@ -91,12 +91,17 @@ class SchemaValidator
 
             $value = $args[$field];
 
-            if (isset($rules['min']) && $value < $rules['min']) {
-                $args[$field] = $rules['min'];
-            }
+            $min = $rules['min'] ?? (array_is_list($rules) && isset($rules[0]) ? $rules[0] : null);
+            $max = $rules['max'] ?? (array_is_list($rules) && isset($rules[1]) ? $rules[1] : null);
 
-            if (isset($rules['max']) && $value > $rules['max']) {
-                $args[$field] = $rules['max'];
+            if ((is_int($value) || is_float($value)) && ($min !== null || $max !== null)) {
+                if ((is_int($min) || is_float($min)) && $value < $min) {
+                    $value = $min;
+                }
+                if ((is_int($max) || is_float($max)) && $value > $max) {
+                    $value = $max;
+                }
+                $args[$field] = $value;
             }
 
             if (isset($rules['maxLength']) && is_string($value)) {
@@ -140,27 +145,32 @@ class SchemaValidator
      */
     private function validateProperty(mixed $value, array $schema, string $path): array
     {
+        if ($value === null && ($schema['nullable'] ?? false) === true) {
+            return [];
+        }
+
         $errors = [];
 
-        // Type validation
+        // Type validation (supports single string type or JSON-Schema union type list)
         if (isset($schema['type'])) {
-            $valid = match ($schema['type']) {
-                'string' => is_string($value),
-                'integer' => is_int($value),
-                'number' => is_numeric($value),
-                'boolean' => is_bool($value),
-                'array' => is_array($value) && array_is_list($value),
-                // An associative PHP array (`{"post_id": 1}` decoded with `assoc: true`) OR a
-                // `stdClass`/object instance both count as a JSON object. `array_is_list()`
-                // considers an EMPTY array a list, so it is special-cased here too — an empty
-                // object (`{}`) must validate, not be rejected as "not an object" (tool-runtime
-                // 0.6; see SchemaValidatorTest::testValidateObjectTypeAcceptsEmptyPayload()).
-                'object' => is_object($value) || (is_array($value) && ($value === [] || !array_is_list($value))),
-                default => true,
-            };
-
-            if (!$valid) {
-                $errors[] = "{$path}: Expected {$schema['type']}, got " . gettype($value);
+            $declaredType = $schema['type'];
+            if (is_array($declaredType)) {
+                $types = array_values(array_filter($declaredType, 'is_string'));
+                $valid = false;
+                foreach ($types as $candidate) {
+                    if ($this->matchesType($value, $candidate)) {
+                        $valid = true;
+                        break;
+                    }
+                }
+                if (!$valid) {
+                    $expected = implode('|', $types);
+                    $errors[] = "{$path}: Expected {$expected}, got " . gettype($value);
+                }
+            } elseif (is_string($declaredType)) {
+                if (!$this->matchesType($value, $declaredType)) {
+                    $errors[] = "{$path}: Expected {$declaredType}, got " . gettype($value);
+                }
             }
         }
 
@@ -190,6 +200,49 @@ class SchemaValidator
             }
         }
 
+        // Nested object validation when properties/required are declared
+        if (is_array($value) && ($value === [] || !array_is_list($value))) {
+            if (isset($schema['required']) && is_array($schema['required'])) {
+                foreach ($schema['required'] as $reqField) {
+                    if (is_string($reqField) && !array_key_exists($reqField, $value)) {
+                        $errors[] = "Missing required field: {$path}.{$reqField}";
+                    }
+                }
+            }
+            if (isset($schema['properties']) && is_array($schema['properties'])) {
+                foreach ($schema['properties'] as $childName => $childSchema) {
+                    if (is_string($childName) && is_array($childSchema) && array_key_exists($childName, $value)) {
+                        $errors = array_merge(
+                            $errors,
+                            $this->validateProperty($value[$childName], $childSchema, "{$path}.{$childName}"),
+                        );
+                    }
+                }
+            }
+        }
+
         return $errors;
+    }
+
+    /**
+     * Checks whether `$value` conforms to a single JSON-Schema primitive type name.
+     */
+    private function matchesType(mixed $value, string $type): bool
+    {
+        return match ($type) {
+            'string' => is_string($value),
+            'integer' => is_int($value),
+            'number' => is_int($value) || is_float($value) || (is_string($value) && is_numeric($value)),
+            'boolean' => is_bool($value),
+            'null' => $value === null,
+            'array' => is_array($value) && array_is_list($value),
+            // An associative PHP array (`{"post_id": 1}` decoded with `assoc: true`) OR a
+            // `stdClass`/object instance both count as a JSON object. `array_is_list()`
+            // considers an EMPTY array a list, so it is special-cased here too — an empty
+            // object (`{}`) must validate, not be rejected as "not an object" (tool-runtime
+            // 0.6; see SchemaValidatorTest::testValidateObjectTypeAcceptsEmptyPayload()).
+            'object' => is_object($value) || (is_array($value) && ($value === [] || !array_is_list($value))),
+            default => true,
+        };
     }
 }

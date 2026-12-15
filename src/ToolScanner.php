@@ -60,7 +60,7 @@ class ToolScanner
 
             $toolAttr = $toolAttrs[0]->newInstance();
             $schema = $this->buildSchema($method);
-            $options = $this->buildOptions($toolAttr);
+            $options = $this->buildOptions($toolAttr, $method);
 
             $this->registry->register(
                 $toolAttr->name,
@@ -190,20 +190,25 @@ class ToolScanner
             }
         }
 
-        // Add default if available
+        // Add default if available (native PHP default takes precedence; fall back to #[Param(default: ...)])
         if ($param->isDefaultValueAvailable()) {
             $schema['default'] = $param->getDefaultValue();
+        } elseif (!empty($paramAttrs)) {
+            $paramAttr = $paramAttrs[0]->newInstance();
+            if ($paramAttr->default !== null) {
+                $schema['default'] = $paramAttr->default;
+            }
         }
 
         return $schema;
     }
 
     /**
-     * Build options from Tool attribute.
+     * Build options from Tool attribute and per-parameter #[Param(clamp: ...)] declarations.
      *
      * @return array<string, mixed>
      */
-    private function buildOptions(Tool $tool): array
+    private function buildOptions(Tool $tool, ReflectionMethod $method): array
     {
         $options = [];
 
@@ -211,8 +216,29 @@ class ToolScanner
             $options['scopes'] = $tool->scopes;
         }
 
+        $clamps = [];
+        foreach ($method->getParameters() as $param) {
+            $paramAttrs = $param->getAttributes(Param::class);
+            if ($paramAttrs === []) {
+                continue;
+            }
+            $paramAttr = $paramAttrs[0]->newInstance();
+            if ($paramAttr->clamp !== null && count($paramAttr->clamp) === 2) {
+                $clamps[$param->getName()] = [
+                    'min' => $paramAttr->clamp[0],
+                    'max' => $paramAttr->clamp[1],
+                ];
+            }
+        }
+
         if (!empty($tool->clamps)) {
-            $options['clamps'] = $tool->clamps;
+            foreach ($tool->clamps as $field => $bounds) {
+                $clamps[$field] = $bounds;
+            }
+        }
+
+        if ($clamps !== []) {
+            $options['clamps'] = $clamps;
         }
 
         if ($tool->confirm) {
