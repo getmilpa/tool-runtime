@@ -21,6 +21,9 @@ use Milpa\ToolRuntime\ToolResult;
  * Renderer for CLI channel.
  *
  * Transforms ToolResult into CLI-friendly output using Symfony Console formatting.
+ *
+ * @deprecated Since 0.19.4 (greenhouse decisions/0650): superseded by `milpa/console`
+ *             (`PlainTextCliRenderer` and `JsonCliRenderer`).
  */
 class CliRenderer implements ChannelRendererInterface
 {
