@@ -14,6 +14,8 @@ declare(strict_types=1);
 
 namespace Milpa\ToolRuntime\Identity;
 
+use Milpa\Support\CanonicalJson;
+
 /**
  * The exact thing a signature authorizes.
  *
@@ -55,44 +57,13 @@ final readonly class OperationAuthorization
      */
     public function canonical(): string
     {
-        return (string) json_encode([
-            'arguments' => self::sortDeep($this->arguments),
+        return CanonicalJson::encode([
+            'arguments' => $this->arguments,
             'host' => $this->host,
             'issuedAt' => $this->issuedAt,
             'nonce' => $this->nonce,
             'operation' => $this->operation,
-        ], \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE);
-    }
-
-    /**
-     * Sorts every map in the structure, at every depth, and leaves every list alone.
-     *
-     * The top level being fixed by hand was not enough: the arguments are a map too, and
-     * `['b'=>2,'a'=>1]` from the caller against `['a'=>1,'b'=>2]` from the signer is the same call
-     * spelled two ways. Unsorted, it refuses honest authorizations with a message about a
-     * mismatched call — the worst kind of false alarm, because the reader believes it.
-     *
-     * Lists keep their order on purpose. In a map, key order carries no meaning; in a list it is
-     * the meaning, and sorting `['drop', 'create']` into `['create', 'drop']` would quietly agree
-     * to a different operation.
-     *
-     * @param array<array-key, mixed> $value
-     *
-     * @return array<array-key, mixed>
-     */
-    private static function sortDeep(array $value): array
-    {
-        if (!array_is_list($value)) {
-            ksort($value);
-        }
-
-        foreach ($value as $key => $item) {
-            if (\is_array($item)) {
-                $value[$key] = self::sortDeep($item);
-            }
-        }
-
-        return $value;
+        ]);
     }
 
     /**
