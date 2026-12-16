@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.3](https://github.com/getmilpa/tool-runtime/compare/v0.19.2...v0.19.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **manifest:** upgrade capability briefing, contracts, and metadata ([#65](https://github.com/getmilpa/tool-runtime/issues/65)) ([1863292](https://github.com/getmilpa/tool-runtime/commit/1863292917cf36fe17dc573190a882be7a281b32))
+
 ## [0.19.2](https://github.com/getmilpa/tool-runtime/compare/v0.19.1...v0.19.2) (2026-12-15)
 
 
