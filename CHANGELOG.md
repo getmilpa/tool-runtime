@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.4](https://github.com/getmilpa/tool-runtime/compare/v0.19.3...v0.19.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* **tool-runtime:** use CanonicalJson SORT_STRING in OperationAuthorization and deprecate CliRenderer ([#67](https://github.com/getmilpa/tool-runtime/issues/67)) ([488dc67](https://github.com/getmilpa/tool-runtime/commit/488dc67f2c4d4b2e74c7e9dbc0681745186f97b4))
+
 ## [0.19.3](https://github.com/getmilpa/tool-runtime/compare/v0.19.2...v0.19.3) (2026-12-16)
 
 
