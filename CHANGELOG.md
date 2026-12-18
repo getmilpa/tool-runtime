@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.5](https://github.com/getmilpa/tool-runtime/compare/v0.19.4...v0.19.5) (2026-12-18)
+
+
+### Bug Fixes
+
+* **tool-runtime:** separate undeclared `confirm_token` before schema validation on closed schemas (`additionalProperties: false`) and expose unified `ToolRegistry::executeWith()` pre-dispatch pipeline for custom executors
+
 ## [0.19.4](https://github.com/getmilpa/tool-runtime/compare/v0.19.3...v0.19.4) (2026-12-16)
 
 
