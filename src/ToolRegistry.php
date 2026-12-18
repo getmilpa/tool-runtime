@@ -355,6 +355,35 @@ class ToolRegistry implements ToolRegistryInterface
      */
     public function call(string $name, array $args, ?ToolContext $ctx = null): ToolResult
     {
+        return $this->executeWith(
+            $name,
+            $args,
+            $ctx,
+            static function (ToolDefinition $tool, array $validatedArgs, ToolContext $resolvedCtx): mixed {
+                if (!$tool->callback instanceof \Milpa\ToolRuntime\Contracts\ContextualToolHandler) {
+                    $validatedArgs['_ctx'] = $resolvedCtx;
+                }
+
+                return $tool->callback instanceof \Milpa\ToolRuntime\Contracts\ContextualToolHandler
+                    ? ($tool->callback)($validatedArgs, $resolvedCtx)
+                    : call_user_func($tool->callback, $validatedArgs);
+            },
+        );
+    }
+
+    /**
+     * Execute a registered tool through the single pre-dispatch pipeline (resolve, undeclared
+     * `confirm_token` extraction, clamps, schema validation, policy authorization, rate limit,
+     * plan mode, confirmation consumption, and `tool.executing` interception) before invoking
+     * `$executor`.
+     *
+     * @param string                                                             $name     Tool name
+     * @param array<string, mixed>                                               $args     Tool arguments
+     * @param ToolContext|null                                                   $ctx      Execution context (defaults to CLI context)
+     * @param \Closure(ToolDefinition, array<string, mixed>, ToolContext): mixed $executor Custom executor receiving validated arguments
+     */
+    public function executeWith(string $name, array $args, ?ToolContext $ctx, \Closure $executor): ToolResult
+    {
         $startTime = hrtime(true);
         $ctx = $ctx ?? ToolContext::cli();
 
@@ -368,6 +397,10 @@ class ToolRegistry implements ToolRegistryInterface
         }
 
         $tool = $this->tools[$name];
+
+        // 1.5 Separate undeclared confirmation token before schema validation so closed schemas
+        // (`additionalProperties: false`) never reject the runtime's own confirmation metadata.
+        $confirmToken = $this->extractConfirmationToken($tool, $ctx, $args);
 
         // 2. Apply declared clamps before schema range validation so #[Param(clamp: ...)] and
         // #[Tool(clamps: ...)] clamp out-of-range numeric values instead of failing hard on
@@ -451,20 +484,21 @@ class ToolRegistry implements ToolRegistryInterface
 
         // 4. Check confirmation for destructive ops
         if ($this->policyGate->requiresConfirmation($ctx, $tool)) {
+            $providedToken = $confirmToken ?? ($args['confirm_token'] ?? null);
             // Check if confirm_token provided
-            if (!isset($args['confirm_token'])) {
+            if (!is_string($providedToken) || $providedToken === '') {
                 // First call - return confirmation request
                 $summary = $this->buildActionSummary($name, $args);
-                $confirmToken = $this->confirmationStore->create($name, $args, $summary);
+                $createdToken = $this->confirmationStore->create($name, $args, $summary);
                 return new ToolResult(
                     true,
                     [
                         'requires_confirmation' => true,
-                        'confirm_token' => $confirmToken->token,
-                        'action_summary' => $confirmToken->actionSummary,
-                        'expires_at' => $confirmToken->expiresAt->format(\DateTimeInterface::ATOM),
+                        'confirm_token' => $createdToken->token,
+                        'action_summary' => $createdToken->actionSummary,
+                        'expires_at' => $createdToken->expiresAt->format(\DateTimeInterface::ATOM),
                     ],
-                    $confirmToken->actionSummary,
+                    $createdToken->actionSummary,
                     null,
                     $this->buildMeta($name, $this->elapsed($startTime), $ctx) + [
                         'type' => 'confirmation',
@@ -474,10 +508,9 @@ class ToolRegistry implements ToolRegistryInterface
             }
 
             // Second call - validate token
-            $token = $args['confirm_token'];
-            unset($args['confirm_token']); // Remove token from args
+            unset($args['confirm_token']); // Remove token from args if it was declared in schema
 
-            $originalArgs = $this->confirmationStore->consume($token, $name);
+            $originalArgs = $this->confirmationStore->consume($providedToken, $name);
             if ($originalArgs === null) {
                 return ToolResult::error(
                     'Invalid or expired confirmation token',
@@ -528,17 +561,10 @@ class ToolRegistry implements ToolRegistryInterface
 
         // 6. Execute
         try {
-            // Inject context into args for tools that need it
-            if (!$tool->callback instanceof \Milpa\ToolRuntime\Contracts\ContextualToolHandler) {
-                $args['_ctx'] = $ctx;
-            }
-
             // Track execution time for soft timeout enforcement
             $execStartTime = microtime(true);
 
-            $result = $tool->callback instanceof \Milpa\ToolRuntime\Contracts\ContextualToolHandler
-                ? ($tool->callback)($args, $ctx)
-                : call_user_func($tool->callback, $args);
+            $result = $executor($tool, $args, $ctx);
 
             $executionTime = microtime(true) - $execStartTime;
             $timeoutSeconds = $tool->timeout;
@@ -583,6 +609,28 @@ class ToolRegistry implements ToolRegistryInterface
                 $this->buildMeta($name, $took_ms, $ctx) + ['code' => ToolResult::INTERNAL_ERROR]
             );
         }
+    }
+
+    /**
+     * Extract an undeclared `confirm_token` before schema validation when confirmation is required,
+     * keeping business schemas (`additionalProperties: false`) free of runtime confirmation metadata.
+     *
+     * @param array<string, mixed> $args
+     */
+    private function extractConfirmationToken(ToolDefinition $tool, ToolContext $ctx, array &$args): ?string
+    {
+        if (!$this->policyGate->requiresConfirmation($ctx, $tool)) {
+            return null;
+        }
+        $declared = is_array($tool->inputSchema['properties'] ?? null)
+            && array_key_exists('confirm_token', $tool->inputSchema['properties']);
+        if ($declared || !isset($args['confirm_token']) || !is_string($args['confirm_token']) || $args['confirm_token'] === '') {
+            return null;
+        }
+        $token = $args['confirm_token'];
+        unset($args['confirm_token']);
+
+        return $token;
     }
 
     /**
